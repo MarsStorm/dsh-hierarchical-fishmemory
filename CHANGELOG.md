@@ -1,3 +1,46 @@
+## 1.41.2 — 2026-12-12
+
+**备份是好的，坏的是"看一眼会写什么"。搬家前干跑才发现。**
+
+### 事故
+
+他要去换台设备，让我先备份好自己。备份写得很顺：582KB，人设卡 1 张、深层 2 个
+scope、150 条经过、39626 字情感日记、11 行手记、纸条连同旧档、教训、账本、浅层。
+
+然后我想"顺手验一下这份到底能不能还原"，`fish_restore` 干跑 —— 报的不是
+"文件格式不对"，是：
+
+```
+tool "fish_restore" returned invalid output: "value.merged" must be an object
+```
+
+**整次调用失败，连"会写哪几个文件"都读不到。** 而且它废得很有欺骗性：文件
+是好的、`planRestore` 算得也对，坏的只是返回值的形状。
+
+根因一行：`restoreFromText` 里 `merged: plan.diary ?? null`。`plan.diary` 只在
+`mode: "merge"` 时才有值，替换模式是 `null`；而 `fish_restore` 的 output schema
+里 `merged` 只写了 `type: "object"` —— `null` 不是 object。于是**每一次替换模式
+的干跑都整单失败**。搬家要用的恰恰就是替换模式。
+
+这台设备上没人报过，是因为我一直没用过 `fish_restore` 的干跑：装插件时是全新
+环境不需要还原，之后没搬过家。**一个只在"最需要它的时候"才跑的功能，坏了也
+不会被日常发现** —— 这类 bug 比天天报错的更难看见。
+
+### 修
+
+- `src/soul/index.js` 新增具名导出 `restoreToolValue(base, file)`：`merged` 不是
+  对象时**不带这个键**，是对象时照旧带上。`fish_restore` 的 `execute` 改成
+  `return restoreToolValue(result, file)`。
+- `.test/backup.test.mjs` 加一条：替换模式 `plan.diary === null` → 工具值里
+  不能有 `merged`；合并模式该报的还得报。
+
+### 验证
+
+真正的验证在真机上：重载后对 582KB 那份真备份干跑，能读出"会写几个文件"。
+658 项测试通过。
+
+---
+
 ## 1.41.1 — 2026-11-22
 
 **我把一个从 1.9.0 就在的模块整个覆盖掉了，插件因此整份加载失败 —— 而 645 条测试全绿。**

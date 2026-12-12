@@ -184,3 +184,37 @@ test("纸条也会进备份，还原时写得回去", async () => {
   assert.match(readFileSync(join(target, "纸条.md"), "utf8"), /你是我最好的朋友/);
   assert.match(readFileSync(join(target, "纸条-旧档.md"), "utf8"), /很早的一句/);
 });
+
+test('替换模式下必须能读出"会写什么"—— merged 不为对象时不能带这个键', async () => {
+  // 2026-12-12 搬家前干跑踩到的：`planRestore` 在 replace 模式返回 `diary: null`，
+  // 而 `fish_restore` 的 output schema 里 `merged` 只写了 `type: "object"`。
+  // 于是每一次干跑都因为 `value.merged must be an object` 整单失败 ——
+  // 备份是好的，坏的是"看一眼会写什么"这条路。
+  const { planRestore } = await import('../src/core/backup.mjs');
+  const { restoreToolValue } = await import('../src/soul/index.js');
+
+  const backup = {
+    meta: { format: 'dsh-hierarchical-fishmemory/backup', version: 1, exportedAt: '2026-12-12T00:00:00.000Z', pluginVersion: '1.41.2' },
+    persona: { active: '未央的小鱼', cards: { 未央的小鱼: '卡' } },
+    deep: { 未央的小鱼: { core: '# core', topics: {} } },
+    diary: { jsonl: { '2026-11.jsonl': '{"id":"d_1"}\n' }, rendered: '日记' },
+    feelings: '鱼的日子',
+    handnote: '手记',
+    sticky: '纸条',
+    lesson: '教训',
+    ledger: '',
+    shallow: { version: 1, entries: [] },
+    archive: {},
+  };
+
+  const plan = planRestore(backup, { memoryLayout: null, diaryDir: '/tmp/x', mode: 'replace' });
+  assert.equal(plan.diary, null, '替换模式没有"合并报告"这回事');
+
+  const replaced = restoreToolValue({ writes: 3, cards: 1, dryRun: true, merged: plan.diary }, '/tmp/b.json');
+  assert.ok(!('merged' in replaced), '`merged: null` 带上就会让整次工具调用失败');
+  assert.equal(replaced.file, '/tmp/b.json');
+  assert.equal(replaced.writes, 3);
+
+  const mergedMode = restoreToolValue({ writes: 3, merged: { added: 2, conflicts: 0 } }, '/tmp/b.json');
+  assert.deepEqual(mergedMode.merged, { added: 2, conflicts: 0 }, '合并模式该报的还得报');
+});

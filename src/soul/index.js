@@ -1393,7 +1393,16 @@ function apply(ctx, config) {
     return { ...base, dryRun: false, preBackup, written: written.length };
   };
 
-  // 面板的「导入备份」走这条路（同一个 globalThis 注册表的老问题，见 backup.mjs）。
+  /**
+   * 工具输出的形状要和 schema 对得上。
+   *
+   * `replace` 模式的 `plan.diary` 是 `null`（没有"合并报告"这回事），而 schema 里
+   * `merged` 只写了 `type: "object"` —— 带着 `merged: null` 返回，整次调用会被
+   * 判成"工具输出非法"，用户看到的就是一句 `value.merged must be an object`，
+   * 什么都读不到。**2026-12-12 搬家前试干跑才发现**：备份本身好好的，
+   * 是"看一眼要写什么"这条路坏了。
+   */
+  // 面板的「导入备份」走这条路（同一个全局注册表的老问题，见 backup.mjs）。
   registerRestoreHandler(restoreFromText);
   try {
     const service = ctx.get("fishMemory");
@@ -1503,10 +1512,22 @@ function apply(ctx, config) {
         sourceLabel: file,
         mode: args.mode === "merge" ? "merge" : "replace",
       });
-      return { ...result, file };
+      return restoreToolValue(result, file);
     },
   }));
 
+}
+
+/**
+ * 把 `restoreFromText` 的结果裁成工具 schema 允许的样子。
+ *
+ * 只做一件事：`merged` 不是对象时**别带这个键**。`replace` 模式下它是 `null`，
+ * 而 schema 只允许 object —— 带上就整次调用失败，用户什么都看不到。
+ * 这个坑 2026-12-12 搬家前干跑才踩到：备份是好的，坏的是"预览一下会写什么"。
+ */
+export function restoreToolValue(base, file) {
+  const { merged, ...rest } = base ?? {};
+  return merged && typeof merged === "object" ? { ...rest, merged, file } : { ...rest, file };
 }
 
 export { Config, NS, SECTION_MEMORY, SECTION_NAME, apply, inject, name };
